@@ -1,14 +1,85 @@
 import { GoogleGenAI, Type } from "@google/genai";
 import { Difficulty, MathProblem, Topic, UserStats } from "../types";
 
-const apiKey = process.env.API_KEY || '';
-const ai = new GoogleGenAI({ apiKey });
+// Safely access process.env without crashing in browser environments
+const getApiKey = () => {
+  try {
+    if (typeof process !== 'undefined' && process.env && process.env.API_KEY) {
+      return process.env.API_KEY;
+    }
+  } catch (e) {
+    // Ignore error if process is not defined
+  }
+  return '';
+};
 
-// Helper to generate a math problem
-export const generateMathProblem = async (topic: Topic, difficulty: Difficulty): Promise<MathProblem | null> => {
+// Lazy initialization of AI client
+let aiClient: GoogleGenAI | null = null;
+
+const getAiClient = () => {
+  if (aiClient) return aiClient;
+  
+  const apiKey = getApiKey();
   if (!apiKey) {
-    console.error("API Key is missing");
+    console.warn("No API key found. Using fallback mode.");
     return null;
+  }
+  
+  try {
+    aiClient = new GoogleGenAI({ apiKey });
+    return aiClient;
+  } catch (error) {
+    console.error("Failed to initialize GoogleGenAI:", error);
+    return null;
+  }
+};
+
+const getFallbackProblem = (topic: Topic): MathProblem => {
+    const num1 = Math.floor(Math.random() * 10) + 1;
+    const num2 = Math.floor(Math.random() * 10) + 1;
+    
+    // Simple fallback logic
+    let question = "", ans = "", explanation = "";
+    
+    if (topic === Topic.MULTIPLICATION) {
+        question = `כמה זה ${num1} × ${num2}?`;
+        ans = (num1 * num2).toString();
+        explanation = `כפל הוא חיבור חוזר. ${num1} פעמים ${num2} זה ${ans}.`;
+    } else {
+        // Default to addition
+        question = `כמה זה ${num1} + ${num2}?`;
+        ans = (num1 + num2).toString();
+        explanation = `אם מחברים ${num1} ועוד ${num2}, מקבלים ${ans}.`;
+    }
+
+    // Generate options
+    const correct = parseInt(ans);
+    // Create unique options
+    const optionsSet = new Set<string>();
+    optionsSet.add(ans);
+    while(optionsSet.size < 4) {
+        optionsSet.add((correct + Math.floor(Math.random() * 10) - 5).toString());
+    }
+    const options = Array.from(optionsSet).sort(() => Math.random() - 0.5);
+
+    return {
+        question,
+        options,
+        correctAnswer: ans,
+        explanation,
+        topic: topic || Topic.ADDITION,
+        difficulty: Difficulty.BEGINNER,
+        isChallenge: false
+    };
+};
+
+export const generateMathProblem = async (topic: Topic, difficulty: Difficulty): Promise<MathProblem | null> => {
+  const ai = getAiClient();
+  
+  if (!ai) {
+    // Simulate network delay for realistic feel
+    await new Promise(r => setTimeout(r, 500));
+    return getFallbackProblem(topic);
   }
 
   const prompt = `Create a math problem for a child. 
@@ -42,7 +113,7 @@ export const generateMathProblem = async (topic: Topic, difficulty: Difficulty):
     });
 
     const text = response.text;
-    if (!text) return null;
+    if (!text) throw new Error("No response text");
     
     const data = JSON.parse(text);
     return {
@@ -51,22 +122,14 @@ export const generateMathProblem = async (topic: Topic, difficulty: Difficulty):
       difficulty
     };
   } catch (error) {
-    console.error("Error generating math problem:", error);
-    // Fallback problem if API fails
-    return {
-      question: "כמה זה 5 + 5?",
-      options: ["10", "12", "8", "15"],
-      correctAnswer: "10",
-      explanation: "אם מחברים חמש אצבעות לעוד חמש אצבעות, מקבלים עשר.",
-      topic: Topic.ADDITION,
-      difficulty: Difficulty.BEGINNER
-    };
+    console.error("Error generating math problem with AI:", error);
+    return getFallbackProblem(topic);
   }
 };
 
-// Helper for the AI Tutor chat
 export const getTutorResponse = async (message: string, history: {role: string, parts: {text: string}[]}[]): Promise<string> => {
-    if (!apiKey) return "אנא הגדר מפתח API כדי לשוחח איתי.";
+    const ai = getAiClient();
+    if (!ai) return "היי! כרגע אין לי חיבור לשרת (חסר מפתח API), אז אני לא יכול לענות. אבל אפשר לשחק במשחקים!";
 
     try {
         const chat = ai.chats.create({
@@ -88,9 +151,9 @@ export const getTutorResponse = async (message: string, history: {role: string, 
     }
 }
 
-// New: Analyze User Progress
 export const generatePersonalizedAnalysis = async (stats: UserStats): Promise<string> => {
-    if (!apiKey) return "לא ניתן להתחבר ל-AI כרגע.";
+    const ai = getAiClient();
+    if (!ai) return "לא ניתן לבצע ניתוח חכם ללא חיבור ל-API.";
 
     // Convert stats to readable summary for the AI
     const summary = Object.entries(stats.topicPerformance).map(([topic, data]) => {
