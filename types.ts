@@ -14,6 +14,13 @@ export enum Topic {
   FRACTIONS = 'שברים'
 }
 
+export type GameMode = 'quiz' | 'speed' | 'tower';
+
+export interface TopicStats {
+  correct: number;
+  total: number;
+}
+
 export interface UserStats {
   xp: number;
   level: number;
@@ -21,6 +28,8 @@ export interface UserStats {
   coins: number;
   gamesPlayed: number;
   correctAnswers: number;
+  topicPerformance: Record<Topic, TopicStats>;
+  lastAnalysisDate?: string;
 }
 
 export interface MathProblem {
@@ -30,6 +39,7 @@ export interface MathProblem {
   explanation: string;
   topic: Topic;
   difficulty: Difficulty;
+  isChallenge?: boolean; // New field for AI bonus questions
 }
 
 export interface ChatMessage {

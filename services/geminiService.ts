@@ -1,5 +1,5 @@
 import { GoogleGenAI, Type } from "@google/genai";
-import { Difficulty, MathProblem, Topic } from "../types";
+import { Difficulty, MathProblem, Topic, UserStats } from "../types";
 
 const apiKey = process.env.API_KEY || '';
 const ai = new GoogleGenAI({ apiKey });
@@ -87,3 +87,35 @@ export const getTutorResponse = async (message: string, history: {role: string, 
         return "אופס! נתקלתי בבעיה קטנה. בוא ננסה שוב.";
     }
 }
+
+// New: Analyze User Progress
+export const generatePersonalizedAnalysis = async (stats: UserStats): Promise<string> => {
+    if (!apiKey) return "לא ניתן להתחבר ל-AI כרגע.";
+
+    // Convert stats to readable summary for the AI
+    const summary = Object.entries(stats.topicPerformance).map(([topic, data]) => {
+        const percent = data.total > 0 ? Math.round((data.correct / data.total) * 100) : 0;
+        return `${topic}: ${percent}% success rate (${data.correct}/${data.total})`;
+    }).join('\n');
+
+    const prompt = `Analyze this student's math progress and give a short, encouraging report in Hebrew addressed to the child.
+    Identify their strongest topic and their weakest topic.
+    Suggest what they should practice next.
+    Use emojis.
+    
+    Stats:
+    Level: ${stats.level}
+    XP: ${stats.xp}
+    ${summary}
+    `;
+
+    try {
+        const response = await ai.models.generateContent({
+            model: "gemini-3-flash-preview",
+            contents: prompt,
+        });
+        return response.text || "לא הצלחתי לנתח את הנתונים כרגע.";
+    } catch (e) {
+        return "שגיאה בניתוח הנתונים.";
+    }
+};
