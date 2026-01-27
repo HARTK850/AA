@@ -27,8 +27,9 @@ const App: React.FC = () => {
   const [currentPage, setCurrentPage] = useState<Page>('home');
   
   // Load stats from local storage or use initial empty stats
+  // Changed key to 'misparia_stats_v2' to force reset for existing users
   const [userStats, setUserStats] = useState<UserStats>(() => {
-    const saved = localStorage.getItem('misparia_stats');
+    const saved = localStorage.getItem('misparia_stats_v2');
     if (saved) {
       try {
         return JSON.parse(saved);
@@ -41,7 +42,7 @@ const App: React.FC = () => {
 
   // Save to local storage whenever stats change
   useEffect(() => {
-    localStorage.setItem('misparia_stats', JSON.stringify(userStats));
+    localStorage.setItem('misparia_stats_v2', JSON.stringify(userStats));
   }, [userStats]);
 
   const updateStats = (newStats: Partial<UserStats>) => {
@@ -51,7 +52,7 @@ const App: React.FC = () => {
   const resetProgress = () => {
     if (window.confirm('האם אתה בטוח שברצונך לאפס את כל ההתקדמות? אי אפשר לשחזר את זה!')) {
       setUserStats(INITIAL_STATS);
-      localStorage.removeItem('misparia_stats');
+      localStorage.removeItem('misparia_stats_v2');
       alert('הנתונים אופסו בהצלחה!');
     }
   };
