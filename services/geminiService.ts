@@ -1,64 +1,113 @@
 import { GoogleGenAI, Type } from "@google/genai";
 import { Difficulty, MathProblem, Topic, UserStats } from "../types";
 
-// Safely access process.env without crashing in browser environments
-const getApiKey = () => {
-  try {
-    if (typeof process !== 'undefined' && process.env && process.env.API_KEY) {
-      return process.env.API_KEY;
-    }
-  } catch (e) {
-    // Ignore error if process is not defined
+const LOCAL_STORAGE_KEY_NAME = 'misparia_api_key';
+
+// Helper: Get key from storage or env
+export const getStoredApiKey = (): string | null => {
+  if (typeof window !== 'undefined') {
+    const stored = localStorage.getItem(LOCAL_STORAGE_KEY_NAME);
+    if (stored) return stored;
   }
-  return '';
+  // Fallback to env if available (dev mode)
+  try {
+     if (typeof process !== 'undefined' && process.env && process.env.API_KEY) {
+       return process.env.API_KEY;
+     }
+  } catch(e) {}
+  return null;
 };
+
+// Helper: Validate Key by making a small request
+export const validateApiKey = async (key: string): Promise<boolean> => {
+  try {
+    const tempAi = new GoogleGenAI({ apiKey: key });
+    // Minimal request to check validity
+    await tempAi.models.generateContent({
+      model: "gemini-3-flash-preview",
+      contents: "Test",
+    });
+    return true;
+  } catch (error) {
+    console.error("API Key Validation Failed:", error);
+    return false;
+  }
+};
+
+export const saveApiKey = (key: string) => {
+  localStorage.setItem(LOCAL_STORAGE_KEY_NAME, key);
+};
+
+export const clearApiKey = () => {
+  localStorage.removeItem(LOCAL_STORAGE_KEY_NAME);
+};
+
 
 // Lazy initialization of AI client
 let aiClient: GoogleGenAI | null = null;
+let currentKey: string | null = null;
 
 const getAiClient = () => {
-  if (aiClient) return aiClient;
-  
-  const apiKey = getApiKey();
-  if (!apiKey) {
-    console.warn("No API key found. Using fallback mode.");
+  const key = getStoredApiKey();
+  if (!key) {
+    console.warn("No API key found.");
     return null;
   }
   
-  try {
-    aiClient = new GoogleGenAI({ apiKey });
-    return aiClient;
-  } catch (error) {
-    console.error("Failed to initialize GoogleGenAI:", error);
-    return null;
+  // Re-init if key changed or first time
+  if (!aiClient || currentKey !== key) {
+    try {
+      aiClient = new GoogleGenAI({ apiKey: key });
+      currentKey = key;
+    } catch (error) {
+      console.error("Failed to initialize GoogleGenAI:", error);
+      return null;
+    }
   }
+  return aiClient;
 };
 
-const getFallbackProblem = (topic: Topic): MathProblem => {
+// Fallback logic remains similar but adjusted for multi-topics if needed (simplified here)
+const getFallbackProblem = (topics: Topic[]): MathProblem => {
+    // Pick random topic from selected
+    const topic = topics[Math.floor(Math.random() * topics.length)] || Topic.ADDITION;
+    
     const num1 = Math.floor(Math.random() * 10) + 1;
     const num2 = Math.floor(Math.random() * 10) + 1;
     
-    // Simple fallback logic
     let question = "", ans = "", explanation = "";
     
-    if (topic === Topic.MULTIPLICATION) {
-        question = `כמה זה ${num1} × ${num2}?`;
-        ans = (num1 * num2).toString();
-        explanation = `כפל הוא חיבור חוזר. ${num1} פעמים ${num2} זה ${ans}.`;
-    } else {
-        // Default to addition
-        question = `כמה זה ${num1} + ${num2}?`;
-        ans = (num1 + num2).toString();
-        explanation = `אם מחברים ${num1} ועוד ${num2}, מקבלים ${ans}.`;
+    switch (topic) {
+        case Topic.MULTIPLICATION:
+            question = `${num1} × ${num2}`;
+            ans = (num1 * num2).toString();
+            explanation = `כפל הוא חיבור חוזר. ${num1} פעמים ${num2} זה ${ans}.`;
+            break;
+        case Topic.DIVISION:
+            const product = num1 * num2;
+            question = `${product} ÷ ${num1}`;
+            ans = num2.toString();
+            explanation = `${num1} נכנס ב-${product} בדיוק ${num2} פעמים.`;
+            break;
+        case Topic.SUBTRACTION:
+             const sum = num1 + num2;
+             question = `${sum} - ${num1}`;
+             ans = num2.toString();
+             explanation = `אם יש לך ${sum} ומורידים ${num1}, נשארים עם ${num2}.`;
+             break;
+        default: // ADDITION
+            question = `${num1} + ${num2}`;
+            ans = (num1 + num2).toString();
+            explanation = `אם מחברים ${num1} ועוד ${num2}, מקבלים ${ans}.`;
     }
 
-    // Generate options
     const correct = parseInt(ans);
-    // Create unique options
     const optionsSet = new Set<string>();
     optionsSet.add(ans);
     while(optionsSet.size < 4) {
-        optionsSet.add((correct + Math.floor(Math.random() * 10) - 5).toString());
+        const offset = Math.floor(Math.random() * 10) - 5;
+        const wrong = correct + (offset === 0 ? 1 : offset);
+        optionsSet.add(wrong.toString());
     }
     const options = Array.from(optionsSet).sort(() => Math.random() - 0.5);
 
@@ -67,30 +116,32 @@ const getFallbackProblem = (topic: Topic): MathProblem => {
         options,
         correctAnswer: ans,
         explanation,
-        topic: topic || Topic.ADDITION,
+        topic: topic,
         difficulty: Difficulty.BEGINNER,
         isChallenge: false
     };
 };
 
-export const generateMathProblem = async (topic: Topic, difficulty: Difficulty): Promise<MathProblem | null> => {
+export const generateMathProblem = async (topics: Topic[], difficulty: Difficulty): Promise<MathProblem | null> => {
   const ai = getAiClient();
   
   if (!ai) {
-    // Simulate network delay for realistic feel
-    await new Promise(r => setTimeout(r, 500));
-    return getFallbackProblem(topic);
+    await new Promise(r => setTimeout(r, 600)); // Fake loading
+    return getFallbackProblem(topics);
   }
 
-  const prompt = `Create a math problem for a child. 
-  Topic: ${topic}. 
+  // Comma separated topics for prompt
+  const topicStr = topics.join(", ");
+
+  const prompt = `Create a fun math problem for a game. 
+  Topics allowed: ${topicStr}. Pick one. 
   Difficulty: ${difficulty}. 
   Language: Hebrew.
   Return a JSON object with:
-  - question (The math question text)
+  - question (The math expression, e.g., "5 + 3" or "What is half of 10?")
   - options (Array of 4 possible answers as strings)
   - correctAnswer (The correct answer string, must match one option)
-  - explanation (A short, simple explanation in Hebrew of why it is correct)
+  - explanation (A super short, fun explanation in Hebrew)
   `;
 
   try {
@@ -116,60 +167,59 @@ export const generateMathProblem = async (topic: Topic, difficulty: Difficulty):
     if (!text) throw new Error("No response text");
     
     const data = JSON.parse(text);
+    
+    // Attempt to deduce topic if generic
+    const randomTopic = topics[Math.floor(Math.random() * topics.length)];
+
     return {
       ...data,
-      topic,
+      topic: randomTopic, 
       difficulty
     };
   } catch (error) {
-    console.error("Error generating math problem with AI:", error);
-    return getFallbackProblem(topic);
+    console.error("AI Error:", error);
+    return getFallbackProblem(topics);
   }
 };
 
 export const getTutorResponse = async (message: string, history: {role: string, parts: {text: string}[]}[]): Promise<string> => {
     const ai = getAiClient();
-    if (!ai) return "היי! כרגע אין לי חיבור לשרת (חסר מפתח API), אז אני לא יכול לענות. אבל אפשר לשחק במשחקים!";
+    if (!ai) return "היי! כדי שאוכל לענות, צריך להגדיר מפתח API בהגדרות (סמל המפתח למעלה).";
 
     try {
         const chat = ai.chats.create({
             model: "gemini-3-flash-preview",
             history: history,
             config: {
-                systemInstruction: `You are 'Numbery' (מספרי), a friendly, encouraging, and funny math tutor robot for kids. 
-                Speak in Hebrew. Keep answers short, visual, and simple. Use emojis. 
-                Never give the answer directly to a homework problem, guide them to it. 
-                If the user answers correctly, celebrate with them.`,
+                systemInstruction: `You are 'Numbery', a gamer robot math tutor. 
+                Speak Hebrew. Use gamer slang (XP, Level Up, Quest). 
+                Keep it short and exciting.`,
             }
         });
 
         const result = await chat.sendMessage({ message });
-        return result.text || "מצטער, הייתה לי בעיה להבין. נסה שוב?";
+        return result.text || "Glitch in the matrix... נסה שוב?";
     } catch (e) {
         console.error(e);
-        return "אופס! נתקלתי בבעיה קטנה. בוא ננסה שוב.";
+        return "Connection Error... נסה שוב.";
     }
 }
 
 export const generatePersonalizedAnalysis = async (stats: UserStats): Promise<string> => {
     const ai = getAiClient();
-    if (!ai) return "לא ניתן לבצע ניתוח חכם ללא חיבור ל-API.";
+    if (!ai) return "חסר מפתח API. הגדר אותו כדי לקבל ניתוח חכם.";
 
-    // Convert stats to readable summary for the AI
     const summary = Object.entries(stats.topicPerformance).map(([topic, data]) => {
         const percent = data.total > 0 ? Math.round((data.correct / data.total) * 100) : 0;
-        return `${topic}: ${percent}% success rate (${data.correct}/${data.total})`;
+        return `${topic}: ${percent}%`;
     }).join('\n');
 
-    const prompt = `Analyze this student's math progress and give a short, encouraging report in Hebrew addressed to the child.
-    Identify their strongest topic and their weakest topic.
-    Suggest what they should practice next.
-    Use emojis.
+    const prompt = `You are a Game Master analyzing player stats.
+    Write a short, hype-filled report in Hebrew.
+    Identify strongest/weakest skills.
+    Use terms like "Power Level", "Buff needed", "Critical Hit".
     
-    Stats:
-    Level: ${stats.level}
-    XP: ${stats.xp}
-    ${summary}
+    Stats: ${summary}
     `;
 
     try {
@@ -177,8 +227,8 @@ export const generatePersonalizedAnalysis = async (stats: UserStats): Promise<st
             model: "gemini-3-flash-preview",
             contents: prompt,
         });
-        return response.text || "לא הצלחתי לנתח את הנתונים כרגע.";
+        return response.text || "Error generating report.";
     } catch (e) {
-        return "שגיאה בניתוח הנתונים.";
+        return "Error analyzing stats.";
     }
 };
