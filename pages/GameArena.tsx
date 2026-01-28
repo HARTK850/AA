@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Difficulty, Topic, MathProblem, UserStats, GameMode } from '../types';
 import { generateMathProblem } from '../services/geminiService';
-import { Loader2, CheckCircle2, XCircle, Timer, Zap, Cuboid, HelpCircle, Trophy, ArrowRight } from 'lucide-react';
+import { Loader2, CheckCircle2, XCircle, Timer, Zap, Cuboid, HelpCircle, Trophy, ArrowRight, BrainCircuit, Rocket, Settings2 } from 'lucide-react';
 
 interface GameArenaProps {
   userStats: UserStats;
@@ -11,37 +11,30 @@ interface GameArenaProps {
 const GameArena: React.FC<GameArenaProps> = ({ userStats, updateStats }) => {
   const [gameMode, setGameMode] = useState<GameMode | null>(null);
   
-  // Game State
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [topic, setTopic] = useState<Topic>(Topic.ADDITION);
+  // Configuration State
+  const [selectedTopics, setSelectedTopics] = useState<Topic[]>([Topic.ADDITION]);
   const [difficulty, setDifficulty] = useState<Difficulty>(Difficulty.BEGINNER);
+
+  // Game Play State
+  const [isPlaying, setIsPlaying] = useState(false);
   const [currentProblem, setCurrentProblem] = useState<MathProblem | null>(null);
   const [loading, setLoading] = useState(false);
-  const [selectedAnswer, setSelectedAnswer] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<'correct' | 'incorrect' | null>(null);
   const [timer, setTimer] = useState(0);
-  
-  // Specific Game Stats
   const [score, setScore] = useState(0);
   const [towerHeight, setTowerHeight] = useState(0);
+  const [selectedAnswer, setSelectedAnswer] = useState<string | null>(null);
 
-  // --- Logic for AI Challenge ---
-  const checkWeakness = (): Topic | null => {
-    // Determine which topic has the lowest success rate (must have at least 3 attempts)
-    let weakest: Topic | null = null;
-    let minRate = 1.0;
-
-    (Object.keys(userStats.topicPerformance) as Topic[]).forEach(t => {
-      const stats = userStats.topicPerformance[t];
-      if (stats.total > 2) {
-        const rate = stats.correct / stats.total;
-        if (rate < 0.6 && rate < minRate) {
-          minRate = rate;
-          weakest = t;
-        }
-      }
-    });
-    return weakest;
+  // Toggle topic selection
+  const toggleTopic = (t: Topic) => {
+      setSelectedTopics(prev => {
+          if (prev.includes(t)) {
+              if (prev.length === 1) return prev; // Must have at least one
+              return prev.filter(item => item !== t);
+          } else {
+              return [...prev, t];
+          }
+      });
   };
 
   const startGame = (mode: GameMode) => {
@@ -49,7 +42,8 @@ const GameArena: React.FC<GameArenaProps> = ({ userStats, updateStats }) => {
     setIsPlaying(true);
     setScore(0);
     setTowerHeight(0);
-    setTimer(mode === 'speed' ? 60 : 0); // 60 seconds for speed run
+    setTimer(mode === 'speed' ? 60 : 0);
+    setSelectedAnswer(null);
     fetchProblem(mode);
   };
 
@@ -57,34 +51,16 @@ const GameArena: React.FC<GameArenaProps> = ({ userStats, updateStats }) => {
     setLoading(true);
     setFeedback(null);
     setSelectedAnswer(null);
-
-    // AI Logic: Should we challenge the user?
-    let selectedTopic = topic;
-    let isChallenge = false;
     
-    if (mode === 'quiz') {
-      const weakTopic = checkWeakness();
-      // 30% chance to force a weak topic if one exists
-      if (weakTopic && Math.random() < 0.3) {
-        selectedTopic = weakTopic;
-        isChallenge = true;
-      }
-    }
-
-    // For Speed mode, randomize topics slightly
-    if (mode === 'speed') {
-       const topics = Object.values(Topic);
-       selectedTopic = topics[Math.floor(Math.random() * topics.length)];
-    }
-
-    const problem = await generateMathProblem(selectedTopic, difficulty);
+    // AI fetch with MULTIPLE topics
+    const problem = await generateMathProblem(selectedTopics, difficulty);
     
-    if (problem) {
-        // Inject challenge flag if applicable
-        problem.isChallenge = isChallenge; 
-        setCurrentProblem(problem);
+    // Random chance for "Boss Battle" / Challenge in Quiz mode
+    if (problem && mode === 'quiz' && Math.random() < 0.2) {
+        problem.isChallenge = true;
     }
     
+    setCurrentProblem(problem);
     setLoading(false);
   };
 
@@ -109,18 +85,17 @@ const GameArena: React.FC<GameArenaProps> = ({ userStats, updateStats }) => {
   }, [isPlaying, loading, feedback, gameMode]);
 
   const endGame = () => {
-      setFeedback('correct'); // Just to stop input
-      // Show summary or just reset (simplified for now)
-      alert(`המשחק נגמר! הניקוד שלך: ${score}`);
+      setFeedback('correct'); // Stop interaction
+      alert(`GAME OVER! Final Score: ${score}`);
       setIsPlaying(false);
       setGameMode(null);
   };
 
   const handleAnswer = (answer: string) => {
-    if (feedback) return;
-    if (!currentProblem) return;
+    if (feedback || !currentProblem) return;
 
     setSelectedAnswer(answer);
+
     const isCorrect = answer === currentProblem.correctAnswer;
     setFeedback(isCorrect ? 'correct' : 'incorrect');
 
@@ -131,14 +106,13 @@ const GameArena: React.FC<GameArenaProps> = ({ userStats, updateStats }) => {
         correct: currentTopicStats.correct + (isCorrect ? 1 : 0)
     };
 
-    const xpGain = isCorrect ? (currentProblem.isChallenge ? 20 : 10) : 0;
+    const xpGain = isCorrect ? (currentProblem.isChallenge ? 50 : 20) : 0; // Higher XP for gamified feel
     
     updateStats({
         xp: userStats.xp + xpGain,
-        coins: userStats.coins + (isCorrect ? 5 : 0),
+        coins: userStats.coins + (isCorrect ? 10 : 0),
         correctAnswers: userStats.correctAnswers + (isCorrect ? 1 : 0),
         gamesPlayed: userStats.gamesPlayed + 1,
-        streak: isCorrect ? userStats.streak + 1 : 0,
         topicPerformance: {
             ...userStats.topicPerformance,
             [currentProblem.topic]: newTopicStats
@@ -146,202 +120,236 @@ const GameArena: React.FC<GameArenaProps> = ({ userStats, updateStats }) => {
     });
 
     if (isCorrect) {
-        setScore(prev => prev + (currentProblem.isChallenge ? 20 : 10));
+        setScore(prev => prev + (currentProblem.isChallenge ? 500 : 100));
         if (gameMode === 'tower') setTowerHeight(prev => prev + 1);
-        
-        // Auto advance
-        setTimeout(() => fetchProblem(gameMode!), 1500);
+        setTimeout(() => fetchProblem(gameMode!), 1200);
     } else {
         if (gameMode === 'tower') setTowerHeight(prev => Math.max(0, prev - 1));
-        if (gameMode === 'speed') {
-            // No penalty in speed, just next
-             setTimeout(() => fetchProblem(gameMode!), 1000);
-        }
+        if (gameMode === 'speed') setTimeout(() => fetchProblem(gameMode!), 800); // Fast fail in speed mode
     }
   };
 
-  // --- Screen 1: Game Menu ---
+  // --- MENU SCREEN ---
   if (!isPlaying) {
     return (
-      <div className="max-w-6xl mx-auto p-6">
-        <h1 className="text-4xl font-bold text-center text-gray-800 mb-2">אזור המשחקים</h1>
-        <p className="text-center text-gray-500 mb-8">בחר את האתגר שלך והתחל לצבור נקודות!</p>
+      <div className="max-w-7xl mx-auto p-6 text-white">
+        <div className="text-center mb-12 animate-pop">
+            <h1 className="text-5xl md:text-7xl font-black text-transparent bg-clip-text bg-gradient-to-br from-cyan-400 to-blue-600 drop-shadow-lg mb-4">
+                MISSION CONTROL
+            </h1>
+            <p className="text-slate-400 text-xl font-mono">הכן את המערכות לקראת השיגור</p>
+        </div>
 
-        {/* Configuration (Topic/Difficulty) */}
-        <div className="bg-white rounded-3xl p-6 shadow-sm mb-8 border border-gray-100">
-             <div className="grid md:grid-cols-2 gap-6">
+        {/* Config Panel */}
+        <div className="bg-slate-800/50 backdrop-blur-md border border-slate-700 rounded-3xl p-8 mb-12 shadow-2xl">
+             <div className="flex items-center gap-2 mb-6 text-cyan-400 border-b border-slate-700 pb-4">
+                 <Settings2 />
+                 <h2 className="text-2xl font-bold">הגדרות משימה</h2>
+             </div>
+
+             <div className="grid md:grid-cols-2 gap-12">
+                {/* Topic Select */}
                 <div>
-                   <label className="font-bold text-gray-700 block mb-2">בחר רמה:</label>
-                   <div className="flex space-x-2 space-x-reverse">
-                     {Object.values(Difficulty).map(d => (
-                         <button key={d} onClick={() => setDifficulty(d)} className={`px-4 py-2 rounded-xl border ${difficulty === d ? 'bg-indigo-100 border-indigo-500 text-indigo-700' : 'bg-gray-50'}`}>{d}</button>
-                     ))}
+                   <label className="text-slate-300 font-bold mb-4 block">בחר סוגי אויבים (פעולות):</label>
+                   <div className="flex flex-wrap gap-3">
+                       {Object.values(Topic).map(t => (
+                           <button 
+                                key={t} 
+                                onClick={() => toggleTopic(t)}
+                                className={`px-4 py-3 rounded-xl border-2 font-bold transition-all ${
+                                    selectedTopics.includes(t) 
+                                    ? 'bg-cyan-500/20 border-cyan-400 text-cyan-300 shadow-[0_0_15px_rgba(34,211,238,0.3)]' 
+                                    : 'bg-slate-900 border-slate-700 text-slate-500 hover:border-slate-500'
+                                }`}
+                           >
+                               {t}
+                           </button>
+                       ))}
                    </div>
                 </div>
+
+                {/* Difficulty */}
                 <div>
-                   <label className="font-bold text-gray-700 block mb-2">נושא מועדף (לחידון):</label>
-                   <select value={topic} onChange={(e) => setTopic(e.target.value as Topic)} className="w-full p-2 rounded-xl border bg-gray-50">
-                       {Object.values(Topic).map(t => <option key={t} value={t}>{t}</option>)}
-                   </select>
+                   <label className="text-slate-300 font-bold mb-4 block">רמת קושי:</label>
+                   <div className="flex gap-3">
+                     {Object.values(Difficulty).map(d => (
+                         <button 
+                            key={d} 
+                            onClick={() => setDifficulty(d)} 
+                            className={`flex-1 py-3 rounded-xl border-b-4 font-bold transition-all active:border-b-0 active:translate-y-1 ${
+                                difficulty === d 
+                                ? 'bg-purple-600 border-purple-800 text-white shadow-lg' 
+                                : 'bg-slate-700 border-slate-900 text-slate-400'
+                            }`}
+                         >
+                             {d}
+                         </button>
+                     ))}
+                   </div>
                 </div>
              </div>
         </div>
 
-        {/* Game Mode Cards */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            {/* Mode 1: Classic Quiz */}
-            <div onClick={() => startGame('quiz')} className="bg-gradient-to-br from-blue-500 to-blue-600 rounded-3xl p-6 text-white shadow-xl cursor-pointer hover:scale-105 transition-transform relative overflow-hidden group">
-                <div className="absolute top-0 right-0 p-4 opacity-10"><HelpCircle size={100} /></div>
-                <div className="relative z-10">
-                    <div className="bg-white/20 w-12 h-12 rounded-xl flex items-center justify-center mb-4"><HelpCircle size={28} /></div>
-                    <h3 className="text-2xl font-bold mb-2">חידון חכם</h3>
-                    <p className="text-blue-100 mb-4">ה-AI יאתגר אתכם בשאלות מותאמות אישית. קבלו בונוסים על שאלות קשות!</p>
-                    <button className="bg-white text-blue-600 px-4 py-2 rounded-full font-bold text-sm">התחל לשחק</button>
-                </div>
+        {/* Game Modes */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+            <div onClick={() => startGame('quiz')} className="group relative bg-slate-800 rounded-3xl p-8 border border-slate-700 hover:border-blue-500 transition-all cursor-pointer hover:-translate-y-2 hover:shadow-[0_0_30px_rgba(59,130,246,0.3)] overflow-hidden">
+                <div className="absolute inset-0 bg-blue-600/10 opacity-0 group-hover:opacity-100 transition-opacity"></div>
+                <BrainCircuit size={48} className="text-blue-500 mb-6 group-hover:scale-110 transition-transform" />
+                <h3 className="text-3xl font-black text-white mb-2">QUIZ MODE</h3>
+                <p className="text-slate-400">צברו XP בחידון דינמי עם שאלות בוס.</p>
+                <div className="mt-6 flex items-center text-blue-400 font-bold">Start Game <ArrowRight className="ml-2 w-4" /></div>
             </div>
 
-            {/* Mode 2: Speed Math */}
-            <div onClick={() => startGame('speed')} className="bg-gradient-to-br from-red-500 to-orange-600 rounded-3xl p-6 text-white shadow-xl cursor-pointer hover:scale-105 transition-transform relative overflow-hidden group">
-                <div className="absolute top-0 right-0 p-4 opacity-10"><Zap size={100} /></div>
-                <div className="relative z-10">
-                    <div className="bg-white/20 w-12 h-12 rounded-xl flex items-center justify-center mb-4"><Zap size={28} /></div>
-                    <h3 className="text-2xl font-bold mb-2">מרוץ חשבון</h3>
-                    <p className="text-red-100 mb-4">60 שניות. כמה שאלות תצליחו לפתור? מבחן מהירות אולטימטיבי.</p>
-                    <button className="bg-white text-red-600 px-4 py-2 rounded-full font-bold text-sm">התחל מרוץ</button>
-                </div>
+            <div onClick={() => startGame('speed')} className="group relative bg-slate-800 rounded-3xl p-8 border border-slate-700 hover:border-red-500 transition-all cursor-pointer hover:-translate-y-2 hover:shadow-[0_0_30px_rgba(239,68,68,0.3)] overflow-hidden">
+                <div className="absolute inset-0 bg-red-600/10 opacity-0 group-hover:opacity-100 transition-opacity"></div>
+                <Zap size={48} className="text-red-500 mb-6 group-hover:scale-110 transition-transform" />
+                <h3 className="text-3xl font-black text-white mb-2">SPEED RUN</h3>
+                <p className="text-slate-400">60 שניות על השעון. אל תעצרו לרגע.</p>
+                <div className="mt-6 flex items-center text-red-400 font-bold">Start Run <ArrowRight className="ml-2 w-4" /></div>
             </div>
 
-            {/* Mode 3: Tower Builder */}
-            <div onClick={() => startGame('tower')} className="bg-gradient-to-br from-green-500 to-emerald-600 rounded-3xl p-6 text-white shadow-xl cursor-pointer hover:scale-105 transition-transform relative overflow-hidden group">
-                <div className="absolute top-0 right-0 p-4 opacity-10"><Cuboid size={100} /></div>
-                <div className="relative z-10">
-                    <div className="bg-white/20 w-12 h-12 rounded-xl flex items-center justify-center mb-4"><Cuboid size={28} /></div>
-                    <h3 className="text-2xl font-bold mb-2">בונה המגדלים</h3>
-                    <p className="text-green-100 mb-4">כל תשובה נכונה בונה קומה. תשובה שגויה הורסת. כמה גבוה תגיעו?</p>
-                    <button className="bg-white text-green-600 px-4 py-2 rounded-full font-bold text-sm">בנה מגדל</button>
-                </div>
+            <div onClick={() => startGame('tower')} className="group relative bg-slate-800 rounded-3xl p-8 border border-slate-700 hover:border-emerald-500 transition-all cursor-pointer hover:-translate-y-2 hover:shadow-[0_0_30px_rgba(16,185,129,0.3)] overflow-hidden">
+                <div className="absolute inset-0 bg-emerald-600/10 opacity-0 group-hover:opacity-100 transition-opacity"></div>
+                <Cuboid size={48} className="text-emerald-500 mb-6 group-hover:scale-110 transition-transform" />
+                <h3 className="text-3xl font-black text-white mb-2">SKY TOWER</h3>
+                <p className="text-slate-400">בנו את הבניין הגבוה ביותר. טעות אחת והכל נופל.</p>
+                <div className="mt-6 flex items-center text-emerald-400 font-bold">Build Now <ArrowRight className="ml-2 w-4" /></div>
             </div>
         </div>
       </div>
     );
   }
 
-  // --- Screen 2: Active Game ---
+  // --- GAME SCREEN ---
   
-  // Loading
   if (loading || !currentProblem) {
     return (
-      <div className="flex flex-col items-center justify-center h-[60vh]">
-        <Loader2 size={64} className="text-primary animate-spin mb-4" />
-        <p className="text-xl text-gray-600 font-medium animate-pulse">
-            {gameMode === 'speed' ? 'מכין את הסטופר...' : 'הרובוט מחשב תרגיל...'}
-        </p>
+      <div className="flex flex-col items-center justify-center h-[70vh] text-white">
+        <Rocket size={64} className="text-cyan-500 animate-bounce mb-8" />
+        <h2 className="text-3xl font-bold mb-2">טוען שלב...</h2>
+        <p className="text-slate-400 animate-pulse">ה-AI מייצר אויבים חדשים</p>
       </div>
     );
   }
 
   return (
-    <div className="max-w-3xl mx-auto p-4 md:p-8">
+    <div className="max-w-4xl mx-auto p-4 md:p-8 text-white">
       
       {/* HUD */}
-      <div className="flex justify-between items-center mb-6 bg-white p-4 rounded-2xl shadow-sm border border-gray-100">
-        <button onClick={() => { setIsPlaying(false); setGameMode(null); }} className="text-gray-500 hover:bg-gray-100 p-2 rounded-lg">
-           <ArrowRight />
+      <div className="flex justify-between items-center mb-8 bg-slate-800/80 backdrop-blur border border-slate-700 p-4 rounded-2xl shadow-lg relative overflow-hidden">
+        {gameMode === 'speed' && (
+             <div 
+               className="absolute bottom-0 left-0 h-1 bg-red-500 transition-all duration-1000 ease-linear" 
+               style={{width: `${(timer / 60) * 100}%`}}
+             />
+        )}
+        
+        <button onClick={() => setIsPlaying(false)} className="text-slate-400 hover:text-white p-2 rounded-lg bg-slate-700/50">
+           <ArrowRight size={20} />
         </button>
         
-        <div className="flex space-x-6 space-x-reverse">
-            {/* Timer */}
-            <div className={`flex items-center space-x-2 space-x-reverse font-mono text-xl font-bold ${gameMode === 'speed' && timer < 10 ? 'text-red-500 animate-pulse' : 'text-gray-600'}`}>
-                <Timer size={24} />
+        <div className="flex space-x-8 space-x-reverse">
+            <div className={`flex items-center space-x-2 space-x-reverse font-mono text-2xl font-bold ${gameMode === 'speed' && timer < 10 ? 'text-red-500 animate-ping' : 'text-cyan-400'}`}>
+                <Timer />
                 <span>{gameMode === 'speed' ? timer : Math.floor(timer / 60) + ':' + (timer % 60).toString().padStart(2, '0')}</span>
             </div>
 
-            {/* Score */}
-            <div className="flex items-center space-x-2 space-x-reverse text-indigo-600 font-bold text-xl">
-                <Trophy size={24} />
-                <span>{score}</span>
+            <div className="flex items-center space-x-2 space-x-reverse text-yellow-400 font-bold text-2xl font-mono shadow-yellow-500/20 drop-shadow-md">
+                <Trophy />
+                <span>{score.toLocaleString()}</span>
             </div>
         </div>
       </div>
 
-      {/* Tower Visual (Only for Tower Mode) */}
+      {/* 3D TOWER VISUAL */}
       {gameMode === 'tower' && (
-          <div className="flex justify-center mb-8 h-40 items-end space-x-1">
-             <div className="w-full max-w-xs flex flex-col-reverse items-center">
-                 <div className="w-full bg-gray-300 h-2 rounded-full"></div> {/* Base */}
+          <div className="relative h-64 flex justify-center items-end mb-12 perspective-[1000px]">
+             {/* Ground */}
+             <div className="absolute bottom-0 w-64 h-4 bg-slate-700 rounded-full blur-sm"></div>
+             
+             <div className="flex flex-col-reverse items-center transition-all duration-500">
                  {Array.from({length: towerHeight}).map((_, i) => (
-                     <div key={i} className="w-3/4 h-8 bg-gradient-to-r from-green-400 to-emerald-500 border-b border-green-600 rounded-sm shadow-sm animate-fade-in-up"></div>
+                     <div 
+                        key={i} 
+                        className="w-32 h-10 mb-[-5px] bg-gradient-to-r from-emerald-500 to-green-600 border-2 border-emerald-400 shadow-lg animate-pop relative z-10"
+                        style={{
+                            transform: `translateZ(${i * 10}px) rotateX(10deg)`,
+                            borderRadius: '4px',
+                            boxShadow: '0 10px 15px -3px rgba(0, 0, 0, 0.5)'
+                        }}
+                     >
+                        {/* 3D Side Effect */}
+                        <div className="absolute top-0 right-[-10px] w-[10px] h-full bg-green-800 origin-left skew-y-[-45deg]"></div>
+                     </div>
                  ))}
+                 {/* Base Block */}
+                 <div className="w-40 h-4 bg-slate-600 rounded-lg"></div>
              </div>
-             <div className="text-sm font-bold text-green-700">קומה: {towerHeight}</div>
+             <div className="absolute top-0 right-0 text-emerald-400 font-black text-4xl opacity-20">{towerHeight} FLOORS</div>
           </div>
       )}
 
-      {/* Challenge Banner */}
+      {/* CHALLENGE ALERT */}
       {currentProblem.isChallenge && (
-          <div className="bg-yellow-100 border-2 border-yellow-400 text-yellow-800 p-3 rounded-xl mb-4 text-center font-bold animate-pulse flex items-center justify-center">
-              <Zap className="ml-2" fill="currentColor" />
-              אתגר בונוס! ניקוד כפול על השאלה הזו!
+          <div className="animate-pulse bg-red-500/20 border border-red-500 text-red-200 p-4 rounded-xl mb-6 text-center font-black text-xl tracking-widest flex items-center justify-center gap-3 shadow-[0_0_20px_rgba(239,68,68,0.4)]">
+              <Zap className="fill-current" /> BOSS BATTLE <Zap className="fill-current" />
           </div>
       )}
 
-      {/* Question Card */}
-      <div className="bg-white rounded-3xl shadow-2xl overflow-hidden mb-8 border-b-8 border-indigo-100 relative">
-        <div className="bg-indigo-50 p-10 text-center">
-          <h2 className="text-4xl md:text-6xl font-black text-indigo-900 dir-rtl tracking-wide">
-            {currentProblem.question}
-          </h2>
-        </div>
-        
-        <div className="p-8 grid grid-cols-1 md:grid-cols-2 gap-4">
-          {currentProblem.options.map((option, idx) => {
-            let btnClass = "bg-white border-b-4 border-gray-200 hover:border-indigo-400 hover:bg-indigo-50 text-gray-700 hover:-translate-y-1";
+      {/* QUESTION DISPLAY */}
+      <div className="relative group perspective-[1000px] mb-8">
+         <div className="bg-gradient-to-br from-slate-800 to-slate-900 border-2 border-slate-600 rounded-3xl p-12 text-center shadow-2xl relative overflow-hidden transform transition-transform group-hover:scale-[1.01]">
+            <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-transparent via-cyan-500 to-transparent opacity-50"></div>
             
-            if (selectedAnswer === option) {
-                if (feedback === 'correct') btnClass = "bg-green-100 border-green-500 text-green-800 ring-2 ring-green-200";
-                if (feedback === 'incorrect') btnClass = "bg-red-100 border-red-500 text-red-800 ring-2 ring-red-200";
-            } else if (feedback === 'incorrect' && option === currentProblem.correctAnswer) {
-                btnClass = "bg-green-50 border-green-300 text-green-600 border-dashed";
-            }
+            {/* Topic Badge */}
+            <div className="absolute top-4 right-4 bg-slate-700 text-xs px-2 py-1 rounded text-slate-400 font-mono uppercase border border-slate-600">
+                {currentProblem.topic}
+            </div>
 
-            return (
-              <button
-                key={idx}
-                onClick={() => handleAnswer(option)}
-                disabled={feedback !== null}
-                className={`p-6 rounded-2xl text-2xl font-bold transition-all duration-100 transform active:scale-95 shadow-sm ${btnClass}`}
-              >
-                {option}
-              </button>
-            )
-          })}
-        </div>
+            <h2 className="text-5xl md:text-7xl font-black text-white dir-ltr font-mono drop-shadow-[0_4px_4px_rgba(0,0,0,0.5)]">
+               {currentProblem.question}
+            </h2>
+         </div>
+      </div>
+      
+      {/* ANSWERS GRID */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {currentProblem.options.map((option, idx) => {
+           let btnStyle = "bg-slate-800 border-slate-950 text-slate-300 hover:bg-slate-700 hover:text-white hover:border-blue-500"; // Default
+           
+           if (selectedAnswer === option) {
+               if (feedback === 'correct') btnStyle = "bg-green-600 border-green-800 text-white shadow-[0_0_20px_rgba(22,163,74,0.6)] scale-105";
+               if (feedback === 'incorrect') btnStyle = "bg-red-600 border-red-800 text-white animate-shake";
+           } else if (feedback === 'incorrect' && option === currentProblem.correctAnswer) {
+               btnStyle = "bg-green-900/50 border-green-600 text-green-400 border-dashed opacity-70";
+           }
+
+           return (
+             <button
+               key={idx}
+               onClick={() => handleAnswer(option)}
+               disabled={feedback !== null}
+               className={`relative h-24 rounded-2xl text-3xl font-bold border-b-8 transition-all active:border-b-0 active:translate-y-2 btn-3d ${btnStyle}`}
+             >
+               {option}
+             </button>
+           )
+        })}
       </div>
 
-      {/* Feedback Section */}
+      {/* FEEDBACK OVERLAY */}
       {feedback && gameMode !== 'speed' && (
-        <div className={`rounded-2xl p-6 text-white shadow-lg animate-fade-in-up transform transition-all ${feedback === 'correct' ? 'bg-green-500' : 'bg-red-500'}`}>
-          <div className="flex items-start">
-             <div className="flex-shrink-0 ml-4">
-                {feedback === 'correct' ? <CheckCircle2 size={40} /> : <XCircle size={40} />}
-             </div>
-             <div>
-               <h3 className="text-2xl font-bold mb-2">
-                 {feedback === 'correct' ? 'כל הכבוד! 🎉' : 'אופס! לא נורא.'}
-               </h3>
-               <p className="text-lg opacity-90">
-                 {currentProblem.explanation}
-               </p>
-               {feedback === 'incorrect' && (
-                 <button 
-                   onClick={() => fetchProblem(gameMode!)}
-                   className="mt-4 bg-white text-red-600 px-6 py-2 rounded-full font-bold hover:bg-red-50 transition"
-                 >
-                   המשך לשאלה הבאה
-                 </button>
-               )}
-             </div>
-          </div>
+        <div className={`fixed inset-x-0 bottom-0 p-6 z-50 animate-pop ${feedback === 'correct' ? 'bg-green-600' : 'bg-red-600'}`}>
+           <div className="max-w-4xl mx-auto flex items-center text-white">
+                {feedback === 'correct' ? <CheckCircle2 size={48} className="animate-bounce" /> : <XCircle size={48} className="animate-pulse" />}
+                <div className="mr-4">
+                    <h3 className="text-2xl font-black uppercase italic">{feedback === 'correct' ? 'Excellent!' : 'Mission Failed!'}</h3>
+                    <p className="text-lg opacity-90 font-medium">{currentProblem.explanation}</p>
+                </div>
+                {feedback === 'incorrect' && (
+                    <button onClick={() => fetchProblem(gameMode!)} className="mr-auto bg-white/20 hover:bg-white/30 px-6 py-2 rounded-full font-bold">Next</button>
+                )}
+           </div>
         </div>
       )}
 
