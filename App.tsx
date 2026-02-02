@@ -1,51 +1,16 @@
 import React, { useState, useEffect } from 'react';
 import Navbar from './components/Navbar';
 import Home from './pages/Home';
-import GameArena from './pages/GameArena';
-import AITutor from './pages/AITutor';
-import Progress from './pages/Progress';
-import Lab from './pages/Lab';
-import { Page, UserStats, Topic } from './types';
 import { validateApiKey, saveApiKey, getStoredApiKey, clearApiKey } from './services/geminiService';
 import { X, Check, Loader2, Key } from 'lucide-react';
 
-const INITIAL_STATS: UserStats = {
-  xp: 0,
-  level: 1,
-  streak: 0,
-  coins: 0,
-  gamesPlayed: 0,
-  correctAnswers: 0,
-  topicPerformance: {
-    [Topic.ADDITION]: { correct: 0, total: 0 },
-    [Topic.SUBTRACTION]: { correct: 0, total: 0 },
-    [Topic.MULTIPLICATION]: { correct: 0, total: 0 },
-    [Topic.DIVISION]: { correct: 0, total: 0 },
-    [Topic.FRACTIONS]: { correct: 0, total: 0 },
-  }
-};
-
 const App: React.FC = () => {
-  const [currentPage, setCurrentPage] = useState<Page>('home');
   const [showSettings, setShowSettings] = useState(false);
   
   // API Key State
   const [apiKeyInput, setApiKeyInput] = useState('');
   const [keyStatus, setKeyStatus] = useState<'idle' | 'validating' | 'valid' | 'invalid'>('idle');
   const [hasStoredKey, setHasStoredKey] = useState(false);
-
-  // Load stats
-  const [userStats, setUserStats] = useState<UserStats>(() => {
-    const saved = localStorage.getItem('misparia_stats_v2');
-    if (saved) {
-      try { return JSON.parse(saved); } catch (e) { return INITIAL_STATS; }
-    }
-    return INITIAL_STATS;
-  });
-
-  useEffect(() => {
-    localStorage.setItem('misparia_stats_v2', JSON.stringify(userStats));
-  }, [userStats]);
 
   // Check for stored key on mount
   useEffect(() => {
@@ -82,45 +47,16 @@ const App: React.FC = () => {
       alert('מפתח ה-API נמחק.');
   };
 
-  const updateStats = (newStats: Partial<UserStats>) => {
-    setUserStats(prev => ({ ...prev, ...newStats }));
-  };
-
-  const resetProgress = () => {
-    if (window.confirm('האם אתה בטוח שברצונך לאפס את כל ההתקדמות? אי אפשר לשחזר את זה!')) {
-      setUserStats(INITIAL_STATS);
-      localStorage.removeItem('misparia_stats_v2');
-      alert('הנתונים אופסו בהצלחה!');
-    }
-  };
-
-  const renderPage = () => {
-    switch (currentPage) {
-      case 'home':
-        return <Home setPage={setCurrentPage} />;
-      case 'game':
-        return <GameArena userStats={userStats} updateStats={updateStats} />;
-      case 'tutor':
-        return <AITutor />;
-      case 'progress':
-        return <Progress stats={userStats} onReset={resetProgress} />;
-      case 'lab':
-        return <Lab />;
-      default:
-        return <Home setPage={setCurrentPage} />;
-    }
-  };
-
   return (
     <div className="min-h-screen flex flex-col font-sans bg-slate-900 text-slate-100">
-      <Navbar setPage={setCurrentPage} currentPage={currentPage} userStats={userStats} onOpenSettings={() => setShowSettings(true)} />
+      <Navbar onOpenSettings={() => setShowSettings(true)} />
       
       <main className="flex-grow">
-        {renderPage()}
+        <Home hasApiKey={hasStoredKey} onOpenSettings={() => setShowSettings(true)} />
       </main>
       
       <footer className="bg-slate-950 border-t border-slate-800 py-6 text-center text-slate-500 text-sm">
-        <p>© 2024 מספרייה - ARCADE EDITION 🕹️</p>
+        <p>© 2024 TableMind AI — מחולל הטבלאות החכם שלך</p>
       </footer>
 
       {/* Settings Modal (API KEY) */}
@@ -137,7 +73,7 @@ const App: React.FC = () => {
                   </div>
 
                   <p className="text-slate-300 mb-4 text-sm leading-relaxed">
-                      כדי לקבל שאלות חכמות, אתגרים מותאמים אישית וצ'אט עם הבוט, צריך מפתח API של Google Gemini.
+                      כדי לקבל טבלאות חכמות ומותאמות אישית, צריך מפתח API של Google Gemini.
                   </p>
 
                   <a 
